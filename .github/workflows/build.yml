@@ -9,6 +9,17 @@ jobs:
         with:
           distribution: temurin
           java-version: 17
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Siapkan model
+        run: |
+          pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
+          pip install onnx onnxruntime numpy opencv-python-headless pyyaml
+          bash models/download_latin_ocr.sh
+          bash models/download_ppocrv6_ocr.sh
+          cd models
+          python -c "import download_and_export_all as m; m.copy_to_assets([m.export_ctd(), m.export_ocr(), m.export_aot()])"
       - run: chmod +x gradlew && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
         with:
