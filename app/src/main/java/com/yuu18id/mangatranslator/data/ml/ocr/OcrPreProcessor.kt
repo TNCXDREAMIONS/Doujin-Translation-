@@ -218,7 +218,7 @@ class OcrPreProcessor @Inject constructor() {
         val paddedMaxWidth = if (fixedWidth > 0) fixedWidth else (((maxWidth + 3) / 4) * 4).coerceAtLeast(32)
         val batchSize = crops.size
         val tensor = FloatArray(batchSize * 3 * targetHeight * paddedMaxWidth)
-        tensor.fill(-1.0f)
+        tensor.fill(if (bgr) 0.0f else -1.0f)
         val widths = IntArray(batchSize)
         
         // Comic preprocessing: doujin/manga speech bubbles are typically dark text on
