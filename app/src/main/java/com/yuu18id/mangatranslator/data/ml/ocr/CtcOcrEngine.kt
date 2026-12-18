@@ -70,7 +70,7 @@ class CtcOcrEngine @Inject constructor(
         val modelBatch = inputShape.getOrNull(0)?.toInt() ?: -1
         val modelWidth = inputShape.getOrNull(3)?.toInt() ?: -1
         // Batch dim 1 = fixed single crop per run; otherwise we batch mobile-safe chunks.
-        val useSinglePass = modelBatch == 1
+        val useSinglePass = modelBatch == 1 || useBgr
 
         // Majority voting on text direction within spatial clusters (like Python CommonOCR)
         val n = textRegions.size
