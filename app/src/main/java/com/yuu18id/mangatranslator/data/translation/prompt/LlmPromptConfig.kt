@@ -70,7 +70,7 @@ Output each segment with its prefix format (<|number|>) and provide only the tra
         texts: List<String>
     ): String {
         return buildString {
-            append("Translate the following manga dialogue from $sourceLang into $targetLang. Keep the exact prefix <|number|> for each line:\n")
+            append("Translate the following manga dialogue from $sourceLang into $targetLang. The lines were read by OCR from a single page in reading order, so some may contain misread letters, broken words or stray characters. Use the whole page as context, silently fix obvious OCR mistakes, and translate each line naturally. Keep the exact prefix <|number|> for each line:\n")
             texts.forEachIndexed { index, text ->
                 val normalizedText = text.replace(Regex("\\s+"), " ").trim()
                 append("<|${index + 1}|>$normalizedText\n")
