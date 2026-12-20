@@ -37,13 +37,31 @@ class TextlineMerger @Inject constructor() {
             }
         }
 
-        // Pass 1: Build connected components of candidate textlines
+                // Pass 1: gabungkan baris terdekat dulu. Dua baris yang sejajar kiri-kanan
+        // (satu deret, ada jarak) = beda balon, jadi kelompoknya tidak boleh disatukan.
+        val cannotLink = mutableListOf<Pair<Int, Int>>()
+        val candidates = mutableListOf<Triple<Float, Int, Int>>()
         for (i in 0 until n) {
             for (j in i + 1 until n) {
+                if (isSideBySide(lines[i], lines[j])) cannotLink.add(Pair(i, j))
                 if (canMerge(lines[i], lines[j])) {
-                    union(i, j)
+                    candidates.add(Triple(calculateDistance(lines[i], lines[j]), i, j))
                 }
             }
+        }
+        candidates.sortBy { it.first }
+        for (cand in candidates) {
+            val i = cand.second
+            val j = cand.third
+            val ri = find(i)
+            val rj = find(j)
+            if (ri == rj) continue
+            val blocked = cannotLink.any { pair ->
+                val ra = find(pair.first)
+                val rb = find(pair.second)
+                (ra == ri && rb == rj) || (ra == rj && rb == ri)
+            }
+            if (!blocked) union(i, j)
         }
 
         val rawClusters = mutableMapOf<Int, MutableList<Int>>()
