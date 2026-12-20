@@ -95,7 +95,7 @@ class TextlineMerger @Inject constructor() {
         val xGap = max(q1.boundsMinX() - q2.boundsMaxX(), q2.boundsMinX() - q1.boundsMaxX())
         return xGap >= minH * 0.6f
         }
-        
+        private data class Edge(val dist: Float, val u: Int, val v: Int)
     private fun kruskalMst(nodeIndices: List<Int>, lines: List<Quadrilateral>): List<Edge> {
         val edges = mutableListOf<Edge>()
         for (i in 0 until nodeIndices.size) {
