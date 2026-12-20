@@ -85,8 +85,17 @@ class TextlineMerger @Inject constructor() {
         }
     }
 
-    private data class Edge(val dist: Float, val u: Int, val v: Int)
-
+        private fun isSideBySide(q1: Quadrilateral, q2: Quadrilateral): Boolean {
+        if (q1.isVertical || q2.isVertical) return false
+        if (isMultiColumnBlock(q1) || isMultiColumnBlock(q2)) return false
+        val minH = min(q1.height(), q2.height())
+        if (minH <= 0f) return false
+        val yOverlap = max(0f, min(q1.boundsMaxY(), q2.boundsMaxY()) - max(q1.boundsMinY(), q2.boundsMinY()))
+        if (yOverlap < minH * 0.6f) return false
+        val xGap = max(q1.boundsMinX() - q2.boundsMaxX(), q2.boundsMinX() - q1.boundsMaxX())
+        return xGap >= minH * 0.6f
+        }
+        
     private fun kruskalMst(nodeIndices: List<Int>, lines: List<Quadrilateral>): List<Edge> {
         val edges = mutableListOf<Edge>()
         for (i in 0 until nodeIndices.size) {
