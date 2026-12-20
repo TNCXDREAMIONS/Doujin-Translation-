@@ -218,79 +218,108 @@ class OcrPreProcessor @Inject constructor() {
         val paddedMaxWidth = if (fixedWidth > 0) fixedWidth else (((maxWidth + 3) / 4) * 4).coerceAtLeast(32)
         val batchSize = crops.size
         val tensor = FloatArray(batchSize * 3 * targetHeight * paddedMaxWidth)
+        // PaddleOCR pads with 0.0 after normalization; the Japanese 48px model was trained with -1.0.
         tensor.fill(if (bgr) 0.0f else -1.0f)
         val widths = IntArray(batchSize)
-        
-        // Comic preprocessing: doujin/manga speech bubbles are typically dark text on
-        // light paper, but noise, gradients, and dark gutters hurt CTC. We invert
-        // dark-background crops and apply a mild contrast stretch so thin Latin
-        // letterforms stand out. Applied to the OCR tensor only; color extraction
-        // below keeps reading the untouched crop pixels.
+
+        // Extra contrast only for the "comic" recognizer variant.
         val contrast = if (comicMode) 1.15f else 1.0f
         val bias = if (comicMode) 0.10f else 0.0f
-        
+        // Border brightness below this = dark bubble (white text on black) -> invert.
+        val darkThreshold = if (comicMode) 110 else 90
+
         for (i in 0 until batchSize) {
             val bmp = crops[i]
             val w = bmp.width
             val h = bmp.height
             widths[i] = w
-            
+
             val pixels = IntArray(w * h)
             bmp.getPixels(pixels, 0, w, 0, 0, w, h)
 
-            // Estimate brightness from the crop border (paper/gutter), not from
-            // glyph pixels, so dark speech bubbles are detected reliably.
-            var darkBubble = false
-            if (comicMode) {
-                var sum = 0L
-                var count = 0
-                val edgeX = (w / 8).coerceAtLeast(1)
-                val edgeY = (h / 8).coerceAtLeast(1)
-                for (y in 0 until h) {
-                    for (x in 0 until w) {
-                        if (x < edgeX || x >= w - edgeX || y < edgeY || y >= h - edgeY) {
-                            val c = pixels[y * w + x]
-                            val luma = (((c shr 16) and 0xFF) * 299 +
-                                ((c shr 8) and 0xFF) * 587 +
-                                (c and 0xFF) * 114) / 1000
-                            sum += luma
-                            count++
-                        }
-                    }
-                }
-                darkBubble = count > 0 && (sum / count) < 110
+            // Per-pixel brightness (0..255).
+            val luma = IntArray(w * h)
+            for (idx in pixels.indices) {
+                val c = pixels[idx]
+                luma[idx] = (((c shr 16) and 0xFF) * 299 +
+                    ((c shr 8) and 0xFF) * 587 +
+                    (c and 0xFF) * 114) / 1000
             }
 
-            val targetH = minOf(h, targetHeight)
-            for (y in 0 until targetH) {
+            // 1) Dark-bubble detection from the crop border (paper/gutter), not from glyphs.
+            var edgeSum = 0L
+            var edgeCount = 0
+            val edgeX = (w / 8).coerceAtLeast(1)
+            val edgeY = (h / 8).coerceAtLeast(1)
+            for (y in 0 until h) {
+                for (x in 0 until w) {
+                    if (x < edgeX || x >= w - edgeX || y < edgeY || y >= h - edgeY) {
+                        edgeSum += luma[y * w + x]
+                        edgeCount++
+                    }
+                }
+            }
+            val darkBubble = edgeCount > 0 && (edgeSum / edgeCount) < darkThreshold
+            if (darkBubble) {
+                for (idx in luma.indices) luma[idx] = 255 - luma[idx]
+            }
+
+            // 2) Auto-levels: stretch the 2nd..98th brightness percentile to 0..255 so
+            // faint/gray text on gray screentone becomes crisp. Skipped when the crop is
+            // already full-contrast or nearly flat (to avoid amplifying noise into fake text).
+            val hist = IntArray(256)
+            for (v in luma) hist[v]++
+            val total = w * h
+            var cum = 0
+            var lo = 0
+            while (lo < 255) {
+                cum += hist[lo]
+                if (cum >= total * 0.02f) break
+                lo++
+            }
+            cum = 0
+            var hi = 255
+            while (hi > 0) {
+                cum += hist[hi]
+                if (cum >= total * 0.02f) break
+                hi--
+            }
+            val range = hi - lo
+            val doStretch = range in 40..200
+
+            val rows = minOf(h, targetHeight)
+            for (y in 0 until rows) {
                 for (x in 0 until w) {
                     val color = pixels[y * w + x]
                     var r = ((color shr 16) and 0xFF)
                     var g = ((color shr 8) and 0xFF)
                     var b = (color and 0xFF)
 
+                    if (darkBubble) {
+                        r = 255 - r
+                        g = 255 - g
+                        b = 255 - b
+                    }
+                    if (doStretch) {
+                        r = ((r - lo) * 255 / range).coerceIn(0, 255)
+                        g = ((g - lo) * 255 / range).coerceIn(0, 255)
+                        b = ((b - lo) * 255 / range).coerceIn(0, 255)
+                    }
                     if (comicMode) {
-                        if (darkBubble) {
-                            r = 255 - r
-                            g = 255 - g
-                            b = 255 - b
-                        }
-                        // Mild contrast stretch around mid-gray.
                         r = (((r - 128) * contrast + 128 + bias * 255).toInt()).coerceIn(0, 255)
                         g = (((g - 128) * contrast + 128 + bias * 255).toInt()).coerceIn(0, 255)
                         b = (((b - 128) * contrast + 128 + bias * 255).toInt()).coerceIn(0, 255)
                     }
 
-                    // PP-OCRv5 Latin was exported with BGR input; the Japanese CTC
-                    // model expects RGB. Keep the channel order explicit per model.
+                    // PP-OCRv5 Latin and PP-OCRv6 expect BGR; the Japanese CTC model expects RGB.
                     val c0 = if (bgr) b else r
                     val c1 = g
                     val c2 = if (bgr) r else b
-                    
+
                     val c0f = (c0 - 127.5f) / 127.5f
                     val c1f = (c1 - 127.5f) / 127.5f
                     val c2f = (c2 - 127.5f) / 127.5f
-                    
+
                     val baseIdx = i * (3 * targetHeight * paddedMaxWidth) + y * paddedMaxWidth + x
                     tensor[baseIdx] = c0f
                     tensor[baseIdx + targetHeight * paddedMaxWidth] = c1f
@@ -298,7 +327,7 @@ class OcrPreProcessor @Inject constructor() {
                 }
             }
         }
-        
+
         return Pair(tensor, widths)
     }
 }
