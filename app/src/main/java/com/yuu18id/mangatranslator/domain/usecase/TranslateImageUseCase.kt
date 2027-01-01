@@ -211,7 +211,7 @@ class TranslateImageUseCase @Inject constructor(
                 emit(PipelineState.Progress(currentStage, 0.3f, "Reading text ($ocrLabel)..."))
                 val ocrStart = System.currentTimeMillis()
                 val rawOcrResults = ocrEngine.recognize(image, textlines, effectiveOcrConfig)
-                val ocrResults = rawOcrResults.filter { it.prob >= 0.40f }
+                val ocrResults = rawOcrResults
                 Log.i(TAG, "✓ [2/7 OCR] $ocrLabel recognized ${ocrResults.size} textlines in ${System.currentTimeMillis() - ocrStart}ms")
                 ocrResults.forEachIndexed { i, q ->
                     Log.i(TAG, "   OCR Line $i: \"${q.text}\" (prob=${q.prob})")
