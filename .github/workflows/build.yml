@@ -24,7 +24,12 @@ jobs:
           bash models/download_ppocrv6_ocr.sh
           cd models
           python -c "import download_and_export_all as m; m.copy_to_assets([m.export_ctd(), m.export_ocr(), m.export_aot()])"
-      - run: chmod +x gradlew && ./gradlew assembleDebug
+      
+      - name: Build APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace --info
+          
       - uses: actions/upload-artifact@v4
         with:
           name: apk
